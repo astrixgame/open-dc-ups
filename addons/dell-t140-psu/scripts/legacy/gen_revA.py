@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Generate dc-ups.kicad_sch (12-40V -> 12V/15A buck-boost, LM5175, dual crowbar)."""
+import math, uuid, copy, os, sys
+sys.path.insert(0, os.path.dirname(__file__)); sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../../tools'))
+import sx
+from sx import Str
+
+OUT = os.path.join(os.path.dirname(__file__), '..')
+SYM = '/usr/share/kicad/symbols/'
+ROOT = str(uuid.uuid4())
+PROJ = 'dc-ups'
+G = 2.54
+
+def uid(): return str(uuid.uuid4())
+def f(v):
+    s = ('%.3f' % v).rstrip('0').rstrip('.')
+    return '0' if s in ('-0', '') else s
+
+# ---------------------------------------------------------------- libraries
+LM5175_SYM = '''
+(symbol "LM5175PWP"
+ (pin_names (offset 1.016))
+ (exclude_from_sim no) (in_bom yes) (on_board yes)
+ (property "Reference" "U" (at -10.16 20.32 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+ (property "Value" "LM5175PWP" (at -10.16 -29.21 0) (effects (font (size 1.27 1.27)) (justify left top)))
+ (property "Footprint" "Package_SO:HTSSOP-28-1EP_4.4x9.7mm_P0.65mm_EP2.75x6.2mm" (at 0 -31.75 0) (effects (font (size 1.27 1.27)) hide))
+ (property "Datasheet" "https://www.ti.com/lit/ds/symlink/lm5175.pdf" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
+ (property "Description" "75V 4-switch synchronous buck-boost controller, HTSSOP-28 (PWP). Pinout per SNVSA37A" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
+ (symbol "LM5175PWP_0_1"
+  (rectangle (start -10.16 17.78) (end 10.16 -20.32) (stroke (width 0.254) (type default)) (fill (type background))))
+ (symbol "LM5175PWP_1_1"
+%s
+ ))
+'''
+# (pin number, name, type, side, slot)  side L/R/B ; slot index from top / left
+LP = [
+ ('1','EN/UVLO','passive','L',0),('2','VIN','passive','L',1),('3','VISNS','passive','L',2),
+ ('4','MODE','passive','L',3),('5','DITH','passive','L',4),('6','RT/SYNC','passive','L',5),
+ ('7','SLOPE','passive','L',6),('8','SS','passive','L',7),('9','COMP','passive','L',8),
+ ('11','FB','passive','L',9),('12','VOSNS','passive','L',10),('13','ISNS(-)','passive','L',11),
+ ('14','ISNS(+)','passive','L',12),
+ ('24','BIAS','passive','R',0),('23','VCC','power_out','R',1),('17','PGOOD','open_collector','R',2),
+ ('16','CS','passive','R',3),('15','CSG','passive','R',4),
+ ('19','HDRV2','output','R',5),('18','SW2','passive','R',6),('20','BOOT2','passive','R',7),('21','LDRV2','output','R',8),
+ ('27','HDRV1','output','R',9),('28','SW1','passive','R',10),('26','BOOT1','passive','R',11),('25','LDRV1','output','R',12),
+ ('10','AGND','power_in','B',0),('29','PowerPAD','power_in','B',1),('22','PGND','power_in','B',2),
+]
+def lm5175_text():
+    out = []
+    for num, name, typ, side, slot in LP:
+        if side == 'L': x, y, a = -12.7, 15.24 - 2.54*slot, 0
+        elif side == 'R': x, y, a = 12.7, 15.24 - 2.54*slot, 180
+        else: x, y, a = -5.08 + 5.08*slot, -22.86, 90
+        out.append(f' (pin {typ} line (at {f(x)} {f(y)} {a}) (length 2.54) (name "{name}" (effects (font (size 1.016 1.016)))) (number "{num}" (effects (font (size 1.016 1.016)))))')
+    return LM5175_SYM % '\n'.join(out)
+
+LIBCACHE = {}
+def lib_symbol(libid):
+    """Return flattened symbol sexpr named with libid (Lib:Name)."""
+    if libid in LIBCACHE: return LIBCACHE[libid]
+    lib, name = libid.split(':')
+    if lib == 'dcups':
+        s = sx.parse(lm5175_text())
+    else:
+        file = SYM + lib + '.kicad_sym'
+        s = sx.load_lib_symbol(file, name)
+        ext = sx.find(s, 'extends')
+        if ext:
+            parent = copy.deepcopy(sx.load_lib_symbol(file, ext[0][1]))
+            pname = parent[1]
+            props = {p[1]: p for p in sx.find(s, 'property')}
+            newp = []
+            for c in parent:
+                if isinstance(c, list) and c and c[0] == 'property' and c[1] in props:
+                    newp.append(props.pop(c[1]))
+                else: newp.append(c)
+            for p in props.values(): newp.append(p)
+            parent = newp
+            def ren(n):
+                for i, c in enumerate(n):
+                    if isinstance(c, list):
+                        if c and c[0] == 'symbol' and isinstance(c[1], str) and c[1].startswith(pname):
+                            c[1] = Str(name + c[1][len(pname):])
+                        ren(c)
+            parent[1] = Str(name); ren(parent)
+            s = parent
+    s = copy.deepcopy(s)
+    s[1] = Str(libid)
+    LIBCACHE[libid] = s
+    return s
+
+# ---------------------------------------------------------------- emitter
+items = []          # schematic body strings
+pwr_n = [0]
+def eff(sz=1.27, hide=False, just=None, rot=None):
+    j = f' (justify {just})' if just else ''
+    return f'(effects (font (size {sz} {sz})){j}{" hide" if hide else ""})'
+
+def wire(x1, y1, x2, y2):
+    items.append(f'(wire (pts (xy {f(x1)} {f(y1)}) (xy {f(x2)} {f(y2)})) (stroke (width 0) (type default)) (uuid "{uid()}"))')
+
+LJ = {0: 'left bottom', 180: 'right bottom', 90: 'left bottom', 270: 'right bottom'}
+def label(x, y, net, ang):
+    items.append(f'(label "{net}" (at {f(x)} {f(y)} {ang}) (effects (font (size 1.27 1.27)) (justify {LJ[ang]})) (uuid "{uid()}"))')
+
+def textmm(x, y, s, sz=1.8, bold=False):
+    s = s.replace('"', "'").replace('\n', '\\n')
+    items.append(f'(text "{s}" (exclude_from_sim no) (at {f(x)} {f(y)} 0) (effects (font (size {sz} {sz}){" bold" if bold else ""}) (justify left top)) (uuid "{uid()}"))')
+
+def text(x, y, s, sz=1.8, bold=False): textmm(x*G, y*G, s, sz, bold)
+def rect(x1, y1, x2, y2):
+    x1, y1, x2, y2 = x1*G, y1*G, x2*G, y2*G
+    items.append(f'(rectangle (start {f(x1)} {f(y1)}) (end {f(x2)} {f(y2)}) (stroke (width 0.2) (type dash)) (fill (type none)) (uuid "{uid()}"))')
+
+def junction(x, y):
+    items.append(f'(junction (at {f(x)} {f(y)}) (diameter 0) (color 0 0 0 0) (uuid "{uid()}"))')
+
+REFS = {}
+def pin_geom(sym, x, y, rot, mirror):
+    out = []
+    for num, name, px, py, ang, typ in sx.pins(sym):
+        if mirror == 'x': py, ang = -py, -ang
+        c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+        rx, ry = px*c - py*s, px*s + py*c
+        ao = ang + 180 + rot
+        dx, dy = round(math.cos(math.radians(ao))), -round(math.sin(math.radians(ao)))
+        out.append((num, name, round(x + rx, 3), round(y - ry, 3), dx, dy))
+    return out
+
+def place(libid, ref, value, fp, x, y, nets, rot=0, mirror=None, props=None, lblsz=None,
+          ref_off=None, hide_ref=False, stub=2.54):
+    sym = lib_symbol(libid)
+    geom = pin_geom(sym, x, y, rot, mirror)
+    done = set()
+    for num, name, px, py, dx, dy in geom:
+        net = nets.get(num, nets.get(name, None)) if nets else None
+        if net == 'SKIP': continue
+        key = (px, py)
+        if key in done: continue
+        done.add(key)
+        if net is None:
+            items.append(f'(no_connect (at {f(px)} {f(py)}) (uuid "{uid()}"))'); continue
+        ex, ey = px + dx*stub, py + dy*stub
+        if net in ('GND', 'GNDA') and (dx, dy) == (0, 1):
+            wire(px, py, ex, ey); power(net, ex, ey)
+        else:
+            wire(px, py, ex, ey)
+            ang = {(1, 0): 0, (-1, 0): 180, (0, -1): 90, (0, 1): 270}[(dx, dy)]
+            label(ex, ey, net, ang)
+    # instance
+    px_, py_ = (ref_off or (3.0, -1.27))
+    mir = f' (mirror {mirror})' if mirror else ''
+    pr = [('Reference', ref, (x+px_, y+py_), 'left', hide_ref),
+          ('Value', value, (x+px_, y+py_+2.54), 'left', False),
+          ('Footprint', fp or '', (x, y), None, True),
+          ('Datasheet', (props or {}).get('Datasheet', ''), (x, y), None, True),
+          ('Description', (props or {}).get('Description', ''), (x, y), None, True)]
+    body = [f'(symbol (lib_id "{libid}") (at {f(x)} {f(y)} {rot}){mir} (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "{uid()}")']
+    for k, v, (ax, ay), j, hide in pr:
+        body.append(f'  (property "{k}" "{v}" (at {f(ax)} {f(ay)} 0) {eff(1.27, hide, j)})')
+    for k, v in (props or {}).items():
+        if k in ('Datasheet', 'Description'): continue
+        body.append(f'  (property "{k}" "{v}" (at {f(x)} {f(y)} 0) {eff(1.27, True)})')
+    seen = []
+    for num, *_ in sx.pins(sym):
+        if num in seen: continue
+        seen.append(num); body.append(f'  (pin "{num}" (uuid "{uid()}"))')
+    body.append(f'  (instances (project "{PROJ}" (path "/{ROOT}" (reference "{ref}") (unit 1))))')
+    body.append(')')
+    items.append('\n'.join(body))
+    REFS[ref] = value
+
+def power(name, x, y, flag=False):
+    pwr_n[0] += 1
+    libid = 'power:' + name
+    lib_symbol(libid)
+    ref = f'#PWR{pwr_n[0]:03d}' if not flag else f'#FLG{pwr_n[0]:03d}'
+    items.append(f'''(symbol (lib_id "{libid}") (at {f(x)} {f(y)} 0) (unit 1) (exclude_from_sim no) (in_bom no) (on_board yes) (dnp no) (uuid "{uid()}")
+  (property "Reference" "{ref}" (at {f(x)} {f(y+3)} 0) {eff(1.27, True)})
+  (property "Value" "{name}" (at {f(x)} {f(y+3)} 0) {eff(1.27)})
+  (property "Footprint" "" (at {f(x)} {f(y)} 0) {eff(1.27, True)})
+  (property "Datasheet" "" (at {f(x)} {f(y)} 0) {eff(1.27, True)})
+  (pin "1" (uuid "{uid()}"))
+  (instances (project "{PROJ}" (path "/{ROOT}" (reference "{ref}") (unit 1)))))''')
+
+def flag(net, x, y):
+    """PWR_FLAG sitting on a net via short stub + label (flag above, label below)."""
+    place('power:PWR_FLAG', f'#FLG{len(items):04d}', 'PWR_FLAG', '', x, y, {'1': net}, ref_off=(2.0, -1.5), hide_ref=True)
+
+# --- convenience wrappers --------------------------------------------------
+def pv(kx, ky): return (kx*G, ky*G + 1.27)       # origin for vertical 2-pin parts (pins land on grid)
+def R(ref, val, kx, ky, n1, n2, fp='Resistor_SMD:R_0603_1608Metric', **kw):
+    place('Device:R', ref, val, fp, *pv(kx, ky), {'1': n1, '2': n2}, **kw)
+def C(ref, val, kx, ky, n1, n2, fp='Capacitor_SMD:C_0603_1608Metric', **kw):
+    place('Device:C', ref, val, fp, *pv(kx, ky), {'1': n1, '2': n2}, **kw)
+def CP(ref, val, kx, ky, n1, n2, fp='Capacitor_SMD:CP_Elec_10x10', **kw):
+    place('Device:C_Polarized', ref, val, fp, *pv(kx, ky), {'1': n1, '2': n2}, **kw)
+
+# =========================================================================
+# SHEET
+# =========================================================================
+text(8, 8, 'DC-UPS : 12-40 V in  ->  12 V / 15 A (180 W) 4-switch buck-boost  +  dual crowbar OVP', 3.5, True)
+text(8, 14, 'Controller: TI LM5175 (75 V 4-switch synchronous buck-boost), fsw = 200 kHz, CCM, hiccup.  '
+            'Nets are connected by labels; same name = same net.', 1.8)
+
+# ---- A. INPUT -------------------------------------------------------------
+rect(6, 20, 232, 54)
+text(8, 21, 'A. INPUT  (fuse -> TVS -> bulk/ceramic input caps)', 2.2, True)
+place('Connector_Generic:Conn_01x02', 'J1', 'VIN 12-40V', 'TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal',
+      16*G, 32*G, {'1': 'VIN_RAW', '2': 'GND'}, ref_off=(3, -3))
+place('Device:Fuse', 'F1', '25A fast, >=58V', 'Fuse:Fuseholder_Blade_ATO_Littelfuse_Pudenz_2_Pin', *pv(26, 30), {'1': 'VIN_RAW', '2': 'VIN'})
+place('Device:D_Zener', 'D1', 'SMCJ40A (uni TVS)', 'Diode_SMD:D_SMC', *pv(36, 33), {'1': 'VIN', '2': 'GND'}, rot=270)
+for i in range(6):
+    C(f'C{1+i}', '4.7uF 100V X7R', 44+4*i, 33, 'VIN', 'GND', fp='Capacitor_SMD:C_1210_3225Metric', ref_off=(1.5, -1.27))
+CP('C7', '100uF 63V', 70, 33, 'VIN', 'GND')
+CP('C8', '100uF 63V', 76, 33, 'VIN', 'GND')
+flag('VIN', 86*G, 30*G); flag('GND', 92*G, 30*G)
+text(8, 50, 'F1 blows if a crowbar fires into a stiff source.  TVS stand-off 40 V, V(BR) 44.4-49.1 V -> sits above the 43.8 V crowbar trip.\n'
+            'Ceramic ripple current: Icin_rms ~ Iout*sqrt(D(1-D)) ~ 7.5 A max (VIN=24 V).  Add reverse-polarity FET if the source can be miswired.', 1.5)
+
+# ---- B/C. CROWBARS --------------------------------------------------------
+def crowbar(p, ky0, vsup, rtop, rtopv, title, dropper):
+    """p: ref prefix number base; rail = net being protected."""
+    rail = vsup[0]
+    sup = vsup[1]
+    b = p
+    rect(6, ky0, 96, ky0+34)
+    text(8, ky0+1, title, 2.2, True)
+    kx = 10
+    if dropper:
+        R(f'R{b}', '4.7k 0.5W', kx, ky0+10, rail, sup, fp='Resistor_SMD:R_1210_3225Metric')
+        place('Device:D_Zener', f'D{b}', 'BZT52C12 12V', 'Diode_SMD:D_SOD-123', *pv(kx+5, ky0+12), {'1': sup, '2': 'GND'}, rot=270)
+        C(f'C{b}', '22uF 16V', kx+10, ky0+12, sup, 'GND', fp='Capacitor_SMD:C_1210_3225Metric')
+        kx += 14
+    refd = f'REF{b}'; kk = f'K{b}'; bb = f'B{b}'; cc = f'CC{b}'; gg = f'GATE{b}'
+    R(f'R{b+1}', rtopv, kx+6, ky0+10, rail, refd)
+    R(f'R{b+2}', '10k 0.1%', kx+6, ky0+16, refd, 'GND')
+    C(f'C{b+1}', '10nF', kx+11, ky0+16, refd, 'GND')
+    place('Reference_Voltage:TL431DBZ', f'U{b}', 'TL431', 'Package_TO_SOT_SMD:SOT-23', (kx+18)*G, (ky0+14)*G,
+          {'2': refd, '1': kk, '3': 'GND'}, ref_off=(3, 3))
+    R(f'R{b+3}', '2.2k', kx+24, ky0+10, sup, kk)
+    R(f'R{b+4}', '2.2k', kx+29, ky0+10, kk, bb)
+    place('Transistor_BJT:Q_PNP_BEC', f'Q{b}', 'MMBT3906', 'Package_TO_SOT_SMD:SOT-23', (kx+38)*G, (ky0+14)*G,
+          {'1': bb, '2': sup, '3': cc}, mirror='x')
+    R(f'R{b+5}', '150R', kx+42, ky0+20, cc, gg)
+    R(f'R{b+6}', '1k', kx+47, ky0+20, gg, 'GND')
+    C(f'C{b+2}', '10nF', kx+52, ky0+20, gg, 'GND')
+    place('Device:Q_SCR_KAG', f'Q{b+1}', 'SCR 25A (2N6509)', 'Package_TO_SOT_THT:TO-220-3_Vertical', (kx+60)*G, (ky0+18)*G,
+          {'G': gg, 'A': rail, 'K': 'GND'})
+    return kx
+
+crowbar(20, 66, ('VIN', 'VREG_IN'), 'R21', '165k 0.1%', 'B. INPUT CROWBAR  (trips ~43.8 V on VIN, latches via SCR -> F1 opens)', True)
+crowbar(30, 108, ('VOUT_L', 'VOUT_L'), 'R31', '48.7k 0.1%', 'C. OUTPUT CROWBAR  (trips ~14.7 V on 12 V rail, protects load if a bridge FET shorts)', False)
+text(8, 101, 'Vtrip = 2.495 V * (1 + Rtop/10k) = 43.8 V.  Zener+4.7k make a 12 V housekeeping rail so the TL431 (Vka<=37 V) never sees VIN directly.\n'
+            'Gate drive is stolen from the 22 uF reservoir: ~70 mA for >1 ms, SCR latches in microseconds.', 1.5)
+text(8, 143, 'Vtrip = 2.495 V * (1 + 48.7k/10k) = 14.7 V.  Gate current ~85 mA from the output caps.  SCR stays on while current > holding;\n'
+             'converter hiccup (CC/hiccup limit) then releases it.  If the fault is a permanently shorted FET, F1 clears it.', 1.5)
+
+# ---- D. POWER STAGE -------------------------------------------------------
+# power stage sits top-right of the lower half; coordinates in mm
+PX0, PY0 = 100*G, 68*G
+rect(100, 66, 232, 104)
+text(102, 67, 'D. POWER STAGE  (4-switch bridge: QH1/QL1 buck leg, QH2/QL2 boost leg)', 2.2, True)
+def fet(ref, x, y, d, s, g):
+    place('Transistor_FET:BSC030N08NS5', ref, 'BSC030N08NS5', 'Package_TO_SOT_SMD:TDSON-8-1', x, y,
+          {'D': d, 'S': s, 'G': g}, props={'MPN': 'BSC030N08NS5'})
+X1, X2 = 118*G, 154*G
+Y1, Y2 = 80*G, 80*G + 10.16
+fet('Q1', X1, Y1, 'VIN', 'SW1', 'GH1')
+fet('Q2', X1, Y2, 'SW1', 'RS', 'GL1')
+fet('Q3', X2, Y1, 'VOUT', 'SW2', 'GH2')
+fet('Q4', X2, Y2, 'SW2', 'RS', 'GL2')
+place('Device:L', 'L1', '6.8uH Isat>=27A Irms>=20A', 'Inductor_SMD:L_Bourns_SRP1245A', (X1+X2)/2 + 1.27, Y1 + 5.08, {'1': 'SW1', '2': 'SW2'}, rot=90, ref_off=(-4, -5.0))
+textmm(X1+6, Y1-9, 'QH1', 1.5); textmm(X1+6, Y2+9, 'QL1', 1.5); textmm(X2+6, Y1-9, 'QH2', 1.5); textmm(X2+6, Y2+9, 'QL2', 1.5)
+# current-sense shunts (low side, both legs return through RS)
+R('R40', '6mR 1% 1W 2512', 132, 90, 'RS', 'GND', fp='Resistor_SMD:R_2512_6332Metric')
+R('R41', '6mR 1% 1W 2512', 136, 90, 'RS', 'GND', fp='Resistor_SMD:R_2512_6332Metric')
+textmm(126*G, 98*G, 'RSENSE = R40||R41 = 3 mR  (Kelvin-route CS/CSG)', 1.5)
+# output cap bank
+for i in range(6):
+    C(f'C{10+i}', '22uF 25V X7R', 164+4*i, 86, 'VOUT', 'GND', fp='Capacitor_SMD:C_1210_3225Metric', ref_off=(1.5, -1.27))
+CP('C16', '330uF 25V low-ESR', 190, 86, 'VOUT', 'GND')
+CP('C17', '330uF 25V low-ESR', 196, 86, 'VOUT', 'GND')
+# output current shunt (ISNS) + output connector
+R('R42', '5.6mR 1% 1W 2512', 204, 84, 'VOUT', 'VOUT_L', fp='Resistor_SMD:R_2512_6332Metric')
+R('R43', '5.6mR 1% 1W 2512', 209, 84, 'VOUT', 'VOUT_L', fp='Resistor_SMD:R_2512_6332Metric')
+C('C18', '22uF 25V X7R', 214, 86, 'VOUT_L', 'GND', fp='Capacitor_SMD:C_1210_3225Metric')
+place('Connector_Generic:Conn_01x02', 'J2', 'VOUT 12V/15A', 'TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-3-2-5.08_1x02_P5.08mm_Horizontal',
+      226*G, 82*G, {'1': 'VOUT_L', '2': 'GND'}, ref_off=(3, -3))
+textmm(203*G, 93*G, 'R42||R43 = 2.8 mR : ISNS slow CC loop @ 50 mV -> ~17.9 A', 1.5)
+flag('VOUT', 188*G, 76*G); flag('VOUT_L', 220*G, 76*G)
+text(102, 101, 'Gates are driven through R50-R53 (2.2R) located next to each FET.  60 V-class would be marginal on SW1/SW2 ringing; 80 V parts used.', 1.5)
+
+# gate resistors
+R('R50', '2.2R', 108, 76, 'HDRV1', 'GH1'); R('R51', '2.2R', 108, 84, 'LDRV1', 'GL1')
+R('R52', '2.2R', 144, 76, 'HDRV2', 'GH2'); R('R53', '2.2R', 144, 84, 'LDRV2', 'GL2')
+
+# ---- E. CONTROLLER ---------------------------------------------------------
+rect(100, 108, 232, 190)
+text(102, 109, 'E. LM5175 CONTROLLER AND SUPPORT NETWORKS', 2.2, True)
+place('dcups:LM5175PWP', 'U1', 'LM5175PWP', 'Package_SO:HTSSOP-28-1EP_4.4x9.7mm_P0.65mm_EP2.75x6.2mm', 160*G, 138*G, {
+    '1': 'EN', '2': 'VIN_IC', '3': 'VIN', '4': 'MODE', '5': 'DITH', '6': 'RT', '7': 'SLOPE', '8': 'SS', '9': 'COMP',
+    '11': 'FB', '12': 'VOUT', '13': 'ISNS_N', '14': 'ISNS_P',
+    '24': 'VOUT', '23': 'VCC', '17': 'PGOOD', '16': 'CS', '15': 'CSG',
+    '19': 'HDRV2', '18': 'SW2', '20': 'BOOT2', '21': 'LDRV2',
+    '27': 'HDRV1', '28': 'SW1', '26': 'BOOT1', '25': 'LDRV1',
+    '10': 'GNDA', '29': 'GNDA', '22': 'GND'}, props={'MPN': 'LM5175PWPR'}, ref_off=(-10, -22))
+place('Device:NetTie_2', 'NT1', 'AGND-PGND star', 'NetTie:NetTie-2_SMD_Pad0.5mm', 160*G+25.4, 138*G+38.1, {'1': 'GNDA', '2': 'GND'}, rot=0, ref_off=(-2, -4))
+flag('GNDA', 148*G, 176*G)
+
+# left column (control / setpoints) -----------------------------------------
+text(102, 112, 'UVLO / mode / timing', 1.8, True)
+R('R60', '249k 1%', 105, 120, 'VIN', 'EN');         R('R61', '34.8k 1%', 109, 120, 'EN', 'GNDA')
+R('R62', '93.1k 1%', 113, 120, 'MODE', 'GNDA');     R('R63', '133k 1%', 117, 120, 'RT', 'GNDA')
+C('C60', '22nF 16V', 121, 120, 'DITH', 'GNDA');     C('C61', '390pF 50V C0G', 125, 120, 'SLOPE', 'GNDA')
+text(102, 127, 'UVLO on/off = 10.4 V / 9.5 V.  MODE 93.1k = CCM + hiccup.  RT 133k = 200 kHz.  22 nF dither = +/-5 % @ 1.9 kHz.', 1.4)
+text(102, 130, 'Soft-start / compensation / feedback', 1.8, True)
+C('C62', '100nF 16V', 105, 138, 'SS', 'GNDA')
+R('R64', '10k 1%', 109, 138, 'COMP', 'COMP_R'); C('C63', '22nF 16V', 113, 138, 'COMP_R', 'GNDA'); C('C64', '100pF 50V C0G', 117, 138, 'COMP', 'GNDA')
+R('R65', '280k 0.1%', 121, 138, 'VOUT', 'FB');  R('R66', '20k 0.1%', 125, 138, 'FB', 'GNDA')
+text(102, 145, 'Vout = 0.8 V*(1+280k/20k) = 12.0 V.  tss = 0.8V*0.1uF/5uA = 16 ms.  COMP values = TI starting point: tune with a loop-gain (Bode) measurement.', 1.4)
+text(102, 148, 'Filters / bias', 1.8, True)
+R('R67', '10R', 105, 156, 'VIN', 'VIN_IC'); C('C65', '100nF 100V', 109, 156, 'VIN_IC', 'GNDA')
+R('R68', '100R', 113, 156, 'ISNS_P', 'VOUT');   R('R69', '100R', 117, 156, 'ISNS_N', 'VOUT_L'); C('C66', '1uF 16V', 121, 156, 'ISNS_P', 'ISNS_N')
+R('R70', '100R', 125, 156, 'CS', 'RS');         R('R71', '100R', 129, 156, 'CSG', 'GND');       C('C67', '47pF 50V C0G', 133, 156, 'CS', 'CSG')
+R('R72', '10k', 105, 168, 'PGOOD', 'VCC'); C('C68', '1uF 16V', 109, 168, 'VCC', 'GND'); C('C69', '100nF 25V', 113, 168, 'VOUT', 'GND')
+C('C70', '100nF 25V', 117, 168, 'BOOT1', 'SW1'); C('C71', '100nF 25V', 121, 168, 'BOOT2', 'SW2')
+text(102, 175, 'BIAS pin = VOUT (12 V): VCC regulator runs off the output after start-up, saving ~1 W of gate-drive loss at 40 V in.', 1.4)
+text(102, 178, 'CS/CSG: 100R + 47 pF filter per datasheet; ISNS(+)->ISNS(-) is the output-side slow current-limit loop.', 1.4)
+place('Connector_Generic:Conn_01x02', 'J3', 'PGOOD', 'Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical', 205*G, 150*G, {'1': 'PGOOD', '2': 'GND'}, ref_off=(3, -3))
+
+# ---- title block / notes ---------------------------------------------------
+
+# =========================================================================
+# WRITE
+# =========================================================================
+def build():
+    libs = '\n'.join(sx.dump(v, 2) for v in LIBCACHE.values())
+    tb = ('(title_block (title "DC-UPS 12-40V to 12V 180W buck-boost") (date "2026-11-29") (rev "A") '
+          '(company "") (comment 1 "LM5175 4-switch buck-boost, 200kHz, dual TL431/SCR crowbar") '
+          '(comment 2 "Prototype - verify with WEBENCH / bench loop measurement before release"))')
+    out = f'''(kicad_sch
+	(version 20250114)
+	(generator "eeschema")
+	(generator_version "9.0")
+	(uuid "{ROOT}")
+	(paper "A1")
+	{tb}
+	(lib_symbols
+{libs}
+	)
+{chr(10).join(items)}
+	(sheet_instances (path "/" (page "1")))
+	(embedded_fonts no)
+)
+'''
+    open(os.path.join(OUT, 'dc-ups.kicad_sch'), 'w').write(out)
+
+# make sure library symbols referenced by power helper exist before build
+for n in ('power:GND', 'power:GNDA', 'power:PWR_FLAG'): lib_symbol(n)
+build()
+lib = ('(kicad_symbol_lib (version 20241209) (generator "kicad_symbol_editor") (generator_version "9.0")\n'
+       + lm5175_text().strip() + ')\n')
+open(os.path.join(OUT, 'dcups.kicad_sym'), 'w').write(lib)
+open(os.path.join(OUT, 'sym-lib-table'), 'w').write('(sym_lib_table\n  (version 7)\n  (lib (name "dcups")(type "KiCad")(uri "${KIPRJMOD}/dcups.kicad_sym")(options "")(descr "Project symbols (LM5175)"))\n)\n')
+open(os.path.join(OUT, 'dc-ups.kicad_pro'), 'w').write('{\n  "meta": {"filename": "dc-ups.kicad_pro", "version": 3},\n  "schematic": {"drawing": {"default_text_size": 50.0}}\n}\n')
+print('parts:', len(REFS))

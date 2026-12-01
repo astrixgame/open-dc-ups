@@ -1,0 +1,24 @@
+# KiCad local / generated
+*-backups/
+*.lck
+fp-info-cache
+*.kicad_prl
+_autosave-*
+\#auto_saved_files\#
+*.bak
+*-bak
+~*
+
+# fabrication outputs (regenerate from KiCad; commit a release zip instead if wanted)
+**/gerbers/
+**/fab/
+
+# local scratch: datasheets, reports, Freerouting
+work/
+*.jar
+*.dsn
+*.ses
+
+# Python
+__pycache__/
+*.pyc

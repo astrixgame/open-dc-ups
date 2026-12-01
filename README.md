@@ -1,0 +1,119 @@
+<div align="center">
+
+# 🔋 OpenDC-UPS
+
+**An open-hardware DC UPS for a home server: one battery-backed DC bus, and small add-on boards that turn it into exactly what each device needs. No inverter, no double conversion.**
+
+[![KiCad](https://img.shields.io/badge/KiCad-9.0-314CB0?logo=kicad&logoColor=white)](https://www.kicad.org/)
+[![JLCPCB](https://img.shields.io/badge/parts-100%25%20JLCPCB%20stock-orange)](https://jlcpcb.com/parts)
+[![Bus](https://img.shields.io/badge/DC%20bus-12--40%20V-2ea44f)](#-how-it-works)
+[![Battery](https://img.shields.io/badge/battery-24%20V%20lead--acid-6e40c9)](#-main-ups-board)
+[![Status](https://img.shields.io/badge/status-work%20in%20progress-yellow)](#-boards)
+[![GitHub](https://img.shields.io/github/stars/astrixgame/open-dc-ups?style=social)](https://github.com/astrixgame/open-dc-ups)
+
+</div>
+
+---
+
+## ✨ Why
+
+A normal UPS converts mains to DC for the battery, then back to AC, and then every PSU converts it to DC *again*. OpenDC-UPS skips the round trip:
+
+- **⚡ Straight DC path.** The battery (or PSU) feeds a 12–40 V bus directly, and each device gets its own efficient DC-DC add-on.
+- **🔁 Seamless switch-over.** When mains drops, the bus moves to the battery and the add-ons ride through on their input capacitance.
+- **🧩 Modular.** One main board, plus one add-on per device. The add-ons accept the whole 12–40 V range, so they don't care where the power comes from.
+- **🛡️ Protection everywhere.** Fuses, TVS and SCR crowbars on both input and output, with a latching shutdown, current limiting and a UVLO.
+- **🏭 Ready to manufacture.** Every part is checked against JLCPCB stock, with BOMs, footprints and 3D models included.
+- **📐 Shown working.** Each board ships with its datasheet calculations, a design log and a bring-up test plan.
+
+---
+
+## 🧭 How it works
+
+```
+                         ┌───────────────────────────┐
+  mains ─► 32 V PSU ────►│                           │        ┌──────────────────────────────┐
+                         │      MAIN UPS BOARD       │  DC    │ addons/dell-t140-psu         │
+                         │   switch-over, charging,  │──bus──►│ 12-40 V -> 12 V / 180 W      │──► Dell T140
+  2x 12 V lead-acid ────►│   battery protection      │ 12-40V │ CPU 4-pin + MB 8-pin, PS_ON, │
+  (24 V, ~28 V charged)  │                           │   │    │ PWR_OK, 12VSB, crowbar OVP   │
+                         └───────────────────────────┘   │    └──────────────────────────────┘
+                                                         └──► future add-ons (NAS, router, ...)
+```
+
+---
+
+## 📦 Boards
+
+| | Board | Status | Highlights |
+|---|---|---|---|
+| 🔋 | **Main UPS board** (this root) | 📝 Planned | 32 V PSU + 24 V battery in, seamless switch-over, 12–40 V bus out |
+| 🖥️ | [**Dell T140 PSU add-on**](addons/dell-t140-psu/) | 🛠️ Rev D: schematic ✅, PCB placed, routing in progress | Replaces the server's PSU: **180 W continuous**, LM5175 4-switch buck-boost, ATX-style PS_ON / PWR_OK / 12VSB, input + output crowbars, sheet-metal back plate |
+
+---
+
+## 🔋 Main UPS board
+
+The main board lives here in the repo root. Its KiCad project will be created here as `open-dc-ups.kicad_pro`.
+
+### Requirements
+
+| | |
+|---|---|
+| **Primary input** | 32 V DC PSU from mains |
+| **Backup** | 2 × 12 V lead-acid batteries in series: 24 V nominal, about 27–29 V while charging |
+| **Switch-over** | Move to the battery on mains loss without dropping the bus |
+| **Output** | DC bus 12–40 V, in practice about 21–32 V. It must **never exceed 40 V**, including charger overshoot and hot-plug ringing, because the add-ons crowbar at about 42 V. |
+| **Load** | At least one server add-on at up to 196 W, about 10 A at 21 V on a discharged battery. Room for more add-ons. |
+
+### Open design questions
+
+- 🔌 **Charging:** on board, or let the 32 V PSU charge the battery directly? Lead-acid needs float/absorption control, about 13.6–14.4 V per battery.
+- 🔀 **Switch-over:** an ideal-diode OR of PSU and battery, or an active switch with battery-disconnect relays?
+- 🧯 **Battery protection:** a fuse at the terminal, low-voltage disconnect at about 21 V, and reverse polarity.
+- 📣 **Signalling:** a mains-fail signal (opto or USB/serial) so servers can shut down gracefully.
+- 🔗 **Bus connector:** the T140 add-on uses XT60.
+
+---
+
+## 🗂️ Repository layout
+
+```
+/                       main UPS board (KiCad project goes here) + this README
+addons/<device>/        one add-on per powered device: KiCad project, BOM, README, design log, mechanical, scripts/
+  dell-t140-psu/        12-40 V -> 12 V PSU replacement for the Dell T140 (+ ATX PSU back plate)
+lib/                    shared KiCad library: dcups.kicad_sym, dcups.pretty/ footprints, 3dmodels/
+tools/                  shared Python helpers: JLCPCB stock lookup, zone fill, routing experiments
+work/                   local scratch: datasheets, reports, Freerouting (git-ignored)
+```
+
+Add-on projects find the shared library at `${KIPRJMOD}/../../lib/`, and the root project at `${KIPRJMOD}/lib/`. Open them from inside this repo layout.
+
+---
+
+## 🚀 Getting started
+
+```bash
+git clone https://github.com/astrixgame/open-dc-ups.git && cd open-dc-ups
+kicad addons/dell-t140-psu/dell-t140-psu.kicad_pro      # open the T140 add-on
+python3 tools/jlc2.py "LM5175PWPR" "0603 10kΩ 1%"        # check JLCPCB stock for any part
+```
+
+**You need:**
+- **KiCad 9.0** (its Python `pcbnew` module is used by the scripts).
+- **Python 3**. numpy, scipy and pillow are only needed for `tools/maze_route.py`.
+- **Freerouting 2.0.1** (optional). Put the jar in `work/freerouting/`.
+
+---
+
+## ⚠️ Disclaimer
+
+This is **work in progress**: nothing has been built or measured yet. The electrical numbers are hand calculations from datasheet equations, and each add-on README has a bring-up and test plan.
+
+Batteries and mains-derived supplies can deliver enough energy to start fires, so bring every board up on a **current-limited supply** first.
+
+<div align="center">
+
+Made for a home lab 🏠 · Contributions and reviews welcome
+
+</div>
