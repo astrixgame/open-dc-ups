@@ -1,0 +1,12 @@
+(version 1)
+
+# U1 (LM5175, HTSSOP-28, 0.65 mm pitch) has 0.25 mm pad-to-pad gaps, below the 0.3 mm Power-class clearance.
+# Allow 0.2 mm for anything touching U1's courtyard (pins and the tracks fanning out of them). <=40 V, so 0.2 mm is ample.
+(rule "U1 fine pitch"
+  (condition "A.intersectsCourtyard('U1') || B.intersectsCourtyard('U1')")
+  (constraint clearance (min 0.2mm)))
+
+# U2 (LM5069, VSSOP-10, 0.5 mm pitch): 0.2 mm pad gaps; VIN/OUT/GATE pins are Power class.
+(rule "U2 fine pitch"
+  (condition "A.intersectsCourtyard('U2') || B.intersectsCourtyard('U2')")
+  (constraint clearance (min 0.15mm)))

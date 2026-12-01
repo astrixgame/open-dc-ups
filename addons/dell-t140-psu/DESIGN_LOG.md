@@ -208,3 +208,36 @@ Keep generators as the source of truth (`gen.py`, `gen_pcb2.py`), keep `lcsc_map
   - BOM re-exported: 58 lines, all 56 codes in stock;
   - `README.md` written; `DESIGN_NOTES.md` removed (copy in `~/dc-ups_backups/`);
   - rev C backup in `~/dc-ups_backups/dc-ups_revC_20261201_182014.*`.
+
+## 15. Follow-up 2026-12-01
+- **Input bulk:** C7/C8 were general-purpose aluminium caps (RYRVT63V100UF10*10, 200 mA at 120 Hz, 2000 h). At 196 W the input ripple is about 8 A RMS, so they would overheat. Replaced with polymer MA63V100M10X10 (C54321630: 30 mΩ, 3.1 A at 100 kHz, D10.3 × 10.5). Same CP_Elec_10x10 footprint, so no PCB change.
+- **Output caps:** OK. Buck-mode RMS is 1.3–1.8 A, mostly carried by the ceramics. FZ 330 µF is rated 0.45 A.
+- **`dell-t140-psu.kicad_dru`:** 0.2 mm clearance for anything that intersects U1's courtyard. It removes the 9 U1 pin-gap clearance errors.
+- **Not changed (documented):** no reverse-polarity protection; no PWR_OK early warning (the hold-up after an input cut is only ~0.2 ms anyway); the TVS clamp is above the LM5175's absolute maximum.
+
+## 16. Rev E: hot-plug input (2026-12-01)
+- **User requirement:** the bus is always live and the server can be plugged in at any time, so hot-plug is the main use case.
+- **Why the old input failed:** 210 µF of low-ESR capacitance hit the bus directly, which causes a spark and inrush surge, and LC ringing with the cable inductance. The TVS clamps at about 69 V at full surge, above the LM5175's 60 V absolute maximum.
+- **Fix:** LM5069MM-2 (C111822) + CSD19532Q5B (C473333, 100 V, 4.0/4.9 mΩ) + R96 2 mΩ (C2994640). The schematic patch (`scripts/patch_hotswap.py`) did the following:
+  - moved F1.2 and D1.1 to the new net VIN_F;
+  - added U2, Q5, R96–R102, C89, C90 and D2;
+  - wired PGD to EN;
+  - set R21 to 178k.
+  - LT4363 (surge stopper) was considered, but its datasheet couldn't be fetched from analog.com.
+- **Values** (`scripts/calc_hotswap.py`, datasheet SNVS452G §9.2):
+
+| Item | Value |
+|---|---|
+| Current limit | 24.2/27.5/30.8 A |
+| Circuit breaker | 40–65 A |
+| PLIM | 106 W (RPWR 21k) |
+| TIMER 100 nF | insertion 73 ms, fault 2.8–9 ms |
+| Start-up | 1.9 ms typ / 2.5 ms worst into 230 µF |
+| Hot short | 3.1 A at 42 V for ≤ 9 ms vs 5.5 A of derated SOA (read from datasheet Fig. 10) |
+| UVLO | 10.5 / 9.5 V |
+| OVLO | 42.9 V (41.2–44.6) / 41.9 V |
+| Backup crowbar | 46.9 V |
+
+- **DRC:** added a 0.15 mm rule for U2. The board is clean except the F1 courtyard overlap and the 219 unconnected.
+- **Main UPS requirement added:** bulk capacitance and a TVS at every bus output (LM5069 §11.1.2).
+

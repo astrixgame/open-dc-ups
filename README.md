@@ -22,8 +22,8 @@ A normal UPS converts mains to DC for the battery, then back to AC, and then eve
 
 - **⚡ Straight DC path.** The battery (or PSU) feeds a 12–40 V bus directly, and each device gets its own efficient DC-DC add-on.
 - **🔁 Seamless switch-over.** When mains drops, the bus moves to the battery and the add-ons ride through on their input capacitance.
-- **🧩 Modular.** One main board, plus one add-on per device. The add-ons accept the whole 12–40 V range, so they don't care where the power comes from.
-- **🛡️ Protection everywhere.** Fuses, TVS and SCR crowbars on both input and output, with a latching shutdown, current limiting and a UVLO.
+- **🧩 Modular and hot-pluggable.** One main board, plus one add-on per device. Add-ons plug into the live bus at any time; each has a hot-swap input, so there's no spark or inrush. They accept the whole 12–40 V range, so they don't care where the power comes from.
+- **🛡️ Protection everywhere.** Fuses, TVS, hot-swap overvoltage cut-off, and SCR crowbars on both input and output, with a latching shutdown, current limiting and a UVLO.
 - **🏭 Ready to manufacture.** Every part is checked against JLCPCB stock, with BOMs, footprints and 3D models included.
 - **📐 Shown working.** Each board ships with its datasheet calculations, a design log and a bring-up test plan.
 
@@ -49,7 +49,7 @@ A normal UPS converts mains to DC for the battery, then back to AC, and then eve
 | | Board | Status | Highlights |
 |---|---|---|---|
 | 🔋 | **Main UPS board** (this root) | 📝 Planned | 32 V PSU + 24 V battery in, seamless switch-over, 12–40 V bus out |
-| 🖥️ | [**Dell T140 PSU add-on**](addons/dell-t140-psu/) | 🛠️ Rev D: schematic ✅, PCB placed, routing in progress | Replaces the server's PSU: **180 W continuous**, LM5175 4-switch buck-boost, ATX-style PS_ON / PWR_OK / 12VSB, input + output crowbars, sheet-metal back plate |
+| 🖥️ | [**Dell T140 PSU add-on**](addons/dell-t140-psu/) | 🛠️ Rev E: schematic ✅, PCB placed, routing in progress | Replaces the server's PSU: **180 W continuous**, **hot-pluggable** (LM5069), LM5175 4-switch buck-boost, ATX-style PS_ON / PWR_OK / 12VSB, input + output crowbars, sheet-metal back plate |
 
 ---
 
@@ -64,7 +64,8 @@ The main board lives here in the repo root. Its KiCad project will be created he
 | **Primary input** | 32 V DC PSU from mains |
 | **Backup** | 2 × 12 V lead-acid batteries in series: 24 V nominal, about 27–29 V while charging |
 | **Switch-over** | Move to the battery on mains loss without dropping the bus |
-| **Output** | DC bus 12–40 V, in practice about 21–32 V. It must **never exceed 40 V**, including charger overshoot and hot-plug ringing, because the add-ons crowbar at about 42 V. |
+| **Output** | DC bus 12–40 V, in practice about 21–32 V. It must stay **below 40 V**, including charger overshoot, because the add-ons disconnect at about 41–44 V. |
+| **Hot-plug** | The bus is always live and add-ons are plugged in at any time. Each add-on has its own hot-swap input, but every bus output needs **bulk capacitance and a TVS at the connector** to absorb the turn-off spike when an add-on disconnects under load. |
 | **Load** | At least one server add-on at up to 196 W, about 10 A at 21 V on a discharged battery. Room for more add-ons. |
 
 ### Open design questions

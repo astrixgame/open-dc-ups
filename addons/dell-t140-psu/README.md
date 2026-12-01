@@ -4,7 +4,8 @@
 
 **Replaces the PowerEdge T140's PSU with a DC-DC converter that runs straight off the [OpenDC-UPS](../../README.md) bus: 12–40 V in, 12 V / 180 W continuous out, with ATX-style PS_ON, PWR_OK and 12VSB.**
 
-[![Rev](https://img.shields.io/badge/rev-D-blue)](DESIGN_LOG.md)
+[![Rev](https://img.shields.io/badge/rev-E-blue)](DESIGN_LOG.md)
+[![Hot-plug](https://img.shields.io/badge/hot--plug-LM5069-success)](#3-how-it-works-schematic-blocks)
 [![Power](https://img.shields.io/badge/output-12%20V%20%2F%20180%20W%20continuous-2ea44f)](#1-specification)
 [![Input](https://img.shields.io/badge/input-12--40%20V%20DC-orange)](#1-specification)
 [![Controller](https://img.shields.io/badge/controller-TI%20LM5175-CC0000)](https://www.ti.com/product/LM5175)
@@ -21,16 +22,17 @@
 - **⚡ Any input from 12 to 40 V.** A 4-switch buck-boost (TI LM5175, 200 kHz) holds 12.0 V whether it is fed from a 32 V PSU, a 24–28 V battery or a 12 V bench supply.
 - **💪 180 W continuous.** Rated for 180 W on the main rail plus 16 W on 12VSB (16.3 A), comfortably above the server's 140 W 24/7 load.
 - **🔌 Fits the server as is.** The CPU 4-pin and motherboard 8-pin connectors (Mini-Fit Jr) carry PS_ON, PWR_OK (170–300 ms delay) and an always-on 12VSB, with a soft-started main rail.
+- **🔌 Hot-pluggable.** It plugs straight into the always-live bus. A TI LM5069 hot-swap controller with a 100 V FET ramps the input capacitors up in about 2 ms with no spark or inrush, limits current to 27.5 A, and **disconnects above 42.9 V**. That keeps spikes away from the converter.
 - **🛡️ Layered protection.**
-  - Input: a 30 A fuse (1000 A breaking at 32 V), TVS, and an SCR crowbar at 42.4 V.
+  - Input: a 30 A fuse (1000 A breaking at 32 V), a TVS at the connector, hot-swap overvoltage cut-off, and an SCR crowbar at 46.9 V as a backup if the FET fails shorted.
   - Output: an SCR crowbar at 14.7 V with a **latching shutdown**.
   - Converter: a constant-current limit, cycle-by-cycle limit with hiccup, and a UVLO (11.0 V on / 10.2 V off).
 - **🏭 Ready for JLCPCB.** Every part is in stock, and the BOM, custom footprints and dimensioned 3D models are included. The board is 87.5 × 48.5 mm on 2 layers.
 - **🔩 Mechanical included.** A sheet-metal ATX PSU back plate (STEP + DXF) is ready to upload to JLCCNC.
-- **📐 Calculations shown.** Compensation, current limits, fuse coordination and thermal estimates are in `scripts/calc180.py`, and every decision is in [`DESIGN_LOG.md`](DESIGN_LOG.md).
+- **📐 Calculations shown.** Compensation, current limits, fuse coordination and thermal estimates are in `scripts/calc180.py` and `scripts/calc_hotswap.py`, and every decision is in [`DESIGN_LOG.md`](DESIGN_LOG.md).
 
 ```
-OpenDC-UPS bus 12-40V ─► XT60 ─► F1 30 A ─► crowbar/TVS ─► LM5175 buck-boost ─► 12 V ─┬─► P-FET (PS_ON) ─► CPU 4-pin + MB 8-pin
+OpenDC-UPS bus 12-40V ─► XT60 ─► F1 30 A ─► TVS ─► LM5069 hot-swap ─► crowbar ─► LM5175 buck-boost ─► 12 V ─┬─► P-FET (PS_ON) ─► CPU 4-pin + MB 8-pin
  (32 V PSU / 24 V Pb /                                                              ├─► F2 ─► 12VSB (always on)
   12 V bench PSU)                                                                   └─► crowbar 14.7 V + latch
 ```
@@ -43,7 +45,8 @@ OpenDC-UPS bus 12-40V ─► XT60 ─► F1 30 A ─► crowbar/TVS ─► LM517
 |---|---|
 | Input | 12–40 V DC on an AMASS XT60PW-M (male, board side). Normal operation: 32 V PSU or 24–28 V battery. A 12 V bench PSU is supported for testing. |
 | Input UVLO | Starts at 11.0 V, stops at 10.2 V (R60 249k / R61 30.1k) |
-| Input overvoltage | Crowbar trips at 42.4 V (R21 160k / R22 10k, TL431) and opens F1 |
+| Hot-plug | LM5069-2 + CSD19532Q5B: 73 ms insertion delay, then a power-limited ramp (about 105 W at 42 V, about 2 ms). Current limit 24–31 A, circuit breaker 40–65 A, auto-retry. |
+| Input overvoltage | Hot-swap OVLO disconnects at 42.9 V (41.2–44.6 V) and reconnects at 41.9 V. Backup crowbar at 46.9 V (R21 178k) opens F1 only if Q5 has failed shorted. |
 | Output | 12.0 V (FB 280k / 20k, 0.8 V reference) |
 | Rating | **180 W continuous on the main rail (15 A) + 16 W on 12VSB (1.3 A) = 196 W / 16.3 A.** The server's sustained load is 140 W 24/7. |
 | Output current limit | ISNS constant-current loop: 17 A min / 20 A typ / 23 A max (R42 2.5 mΩ) |
@@ -80,9 +83,18 @@ Input current at 196 W out (η ≈ 0.93):
 
 ## 3. How it works (schematic blocks)
 
-**A. Input**
-- Path: J1 → F1 (Littelfuse 0456030.ER, 30 A) → VIN.
-- Filtering: SMCJ43A TVS, 6 × 4.7 µF/100 V X7R and 2 × 100 µF/63 V electrolytic.
+**A. Input and hot-plug (rev E)**
+- Path: J1 → F1 (Littelfuse 0456030.ER, 30 A) → **VIN_F** → R96 (2 mΩ) → Q5 (CSD19532Q5B, 100 V, 4 mΩ) → **VIN**.
+- The TVS D1 (SMCJ43A) and C90 sit on VIN_F, the connector side. They absorb the spike when Q5 interrupts current; the LM5069 is rated 100 V.
+- U2 (LM5069MM-2) settings:
+  - UVLO: R97/R98 give 10.5 V on and 9.5 V off.
+  - OVLO: R99/R100 give 42.9 V off and 41.9 V on.
+  - Power limit: R101 21k.
+  - TIMER: C89 100 nF.
+  - Gate: R102 10 Ω.
+- **PGD drives the LM5175 EN node,** so the converter only starts once Q5 is fully on. It is also held off during OVLO or a fault.
+- D2 (SS310B) keeps VIN from swinging below ground when Q5 turns off.
+- Filtering on VIN: 6 × 4.7 µF/100 V X7R and 2 × 100 µF/63 V **polymer** (C7/C8, jieerrui MA63V100M10X10: 30 mΩ, 3.1 A ripple each).
 
 **Power stage**
 - Controller: LM5175PWPR with 4 × BSC030N08NS5 (80 V, 3 mΩ), L1 CYA1265-6R8M (6.8 µH, 28 A sat, 15 A heat, 7.5/10 mΩ), and 2.2 Ω gate resistors.
@@ -106,6 +118,7 @@ Input current at 196 W out (η ≈ 0.93):
 
 **B. Input crowbar**
 - R21/R22 → TL431 (U20) → PNP Q20 → SCR Q21 (TYN1225, TO-220) shorts VIN and blows F1.
+- Since rev E it trips at **46.9 V**, above the hot-swap OVLO maximum, so it only acts if Q5 has failed shorted.
 - The TL431 runs from a 12 V housekeeping rail VREG_IN (R20 4.7k + 12 V zener D20) and never sees VIN directly.
 - Gate current comes from the 22 µF reservoir C20.
 
@@ -152,10 +165,13 @@ Script: `scripts/calc180.py`. Rev C numbers are in `scripts/calc.py`.
 | Compensation | Rc1 1.2k / Cc1 150 nF gives crossover 2.7–3.7 kHz, below one third of the right-half-plane zero (4.1 kHz at 10.2 V). Assumes about 700 µF of effective output capacitance. |
 | COMP window | Buck at no load and 42 V: 1.15 V (must be > 0.3 V). Boost at full load and 10.2 V: 1.9 V (must be < 3 V). |
 | F1 0456030 | Usable continuously to about 20 A (75 % derating, −10 % at 60 °C), against 17.6 A at 12 V and 196 W. Melting I²t 81 A²s < TYN1225's ≈ 310 A²s, so the SCR outlives the fuse. Breaks 500 A at 72 VDC and 1000 A at 32 VDC. |
+| Input ripple current | About 8 A RMS at 24 V and 196 W (D = 0.5), shared by the ceramics and the two polymer caps (about 2.5 A each at 140 W). Standard electrolytics rated 0.2 A would overheat. |
 | Sense-resistor losses | R40 about 0.4 W, R42 about 0.7 W (3 W parts) |
 | Q80 | Gate 8 V, < 2.5 mΩ → about 0.6 W at 15 A |
 | PWR_OK delay | 170–300 ms (ATX window 100–500 ms) |
-| Crowbar trips | Input 42.4 V (TVS breakdown 47.8 V min sits above it). Output 14.7 V. |
+| Hot-swap (`scripts/calc_hotswap.py`) | Start time 1.9 ms (2.5 ms worst) < fault time 2.8 ms min. Worst short while plugged in: 3.1 A at 42 V for ≤ 9 ms, against 5.5 A of derated CSD19532Q5B SOA. Q5 + R96 loss: 0.4 W at 32 V, 0.7 W at 24 V, 2.9 W at 12 V / 196 W (bench only). |
+| Overvoltage chain | OVLO 42.9 V (max 44.6) < crowbar 46.9 V < TVS breakdown 47.8 V (on the connector side) < LM5175 abs max 60 V |
+| Output crowbar | 14.7 V |
 
 ## 5. Bill of materials and manufacturing (JLCPCB)
 
@@ -190,11 +206,13 @@ All paths are relative to `addons/dell-t140-psu/`.
 
 | Path | What |
 |---|---|
-| `dell-t140-psu.kicad_pro` / `.kicad_sch` / `.kicad_pcb` | **The** KiCad 9 project: the hand-edited schematic and board, rev D |
+| `dell-t140-psu.kicad_pro` / `.kicad_sch` / `.kicad_pcb` | **The** KiCad 9 project: the hand-edited schematic and board, rev E |
+| `dell-t140-psu.kicad_dru` | Custom design rule: 0.2 mm clearance inside U1's courtyard |
 | `sym-lib-table`, `fp-lib-table` | Point at the shared library in `../../lib/` (the `dcups` symbol library, footprints and 3D models) |
 | `bom.csv` | JLCPCB BOM, exported from the schematic |
 | `DESIGN_LOG.md` | Full chronological design and review log (rev A → D), including every datasheet check and decision |
-| `scripts/calc.py`, `scripts/calc180.py` | Hand calculations for rev C (140 W) and rev D (180 W) |
+| `scripts/calc.py`, `scripts/calc180.py`, `scripts/calc_hotswap.py` | Hand calculations for rev C (140 W), rev D (180 W) and the rev E hot-plug stage |
+| `scripts/patch_hotswap.py` | The rev D → E edit (hot-plug stage), applied once in place |
 | `scripts/lcsc_map.py` | value\|footprint → LCSC / MPN map, all checked against JLCPCB's parts API |
 | `scripts/make_3d.py` | Writes the dimensioned VRML models into `../../lib/3dmodels/` |
 | `scripts/apply_3d_models.py` | Re-attaches the 3D models to F1, F2, L1, J1, J4, J5 and U1 |
@@ -215,15 +233,20 @@ kicad-cli sch export bom dell-t140-psu.kicad_sch -o bom.csv \
 
 ## 7. Status (2026-12-01)
 
-- **Schematic:** rev D, ERC 0 errors / 0 warnings.
-- **PCB:** 2 layers, 87.5 × 48.5 mm, placed by hand with copper pours. **Not routed yet** (191 unconnected).
+- **Schematic:** rev E, ERC 0 errors / 0 warnings.
+- **PCB:** 2 layers, 87.5 × 48.5 mm, placed by hand with copper pours. **Not routed yet** (219 unconnected).
 
 **To do on the PCB:**
 1. **Move F1.** The new 0456 fuse is 12.6 mm long, against 6.9 mm before. It sits where the old one was and now overlaps D1, Q2 and J1.
 2. **Place the latch parts** Q84, Q85, R91–R95 and C88. They are just right of the board edge, near Q83, D81/D82 and the VREG_IN rail.
-3. **Route** the gate drives, BOOT/SW, Kelvin CS/CSG and ISNS, VCC, RT/SLOPE/COMP, and the logic.
-4. **Add a design-rule exception for U1.** Its 0.25 mm pin gaps break the 0.3 mm Power-class clearance (9 DRC items), and routing can't fix that.
-5. Run DRC with schematic parity, then generate Gerbers and the CPL.
+3. **Place the hot-swap parts** U2, Q5, R96–R102, C89, C90 and D2, further right (x ≈ 237 mm). Put them between F1 and the input caps.
+   - The new net **VIN_F** runs F1 → D1 (TVS) → C90 → R96. The **VIN** pour now starts at Q5's source.
+   - Split the old VIN pour: the F1/D1 end becomes VIN_F, and give Q5 a good copper area for heat.
+   - Kelvin-route U2 VIN/SENSE to R96's pads, put C90 right at R96, and keep the TVS D1 right at the connector.
+   - Keep U2's ground on a short local return to its GND pin.
+4. **Route** the gate drives, BOOT/SW, Kelvin CS/CSG and ISNS, VCC, RT/SLOPE/COMP, and the logic.
+5. *(Done)* Rule exceptions: `dell-t140-psu.kicad_dru` allows 0.2 mm inside U1's courtyard and 0.15 mm inside U2's.
+6. Run DRC with schematic parity, then generate Gerbers and the CPL.
 
 ## 8. Bring-up / test plan
 
@@ -232,9 +255,12 @@ kicad-cli sch export bom dell-t140-psu.kicad_sch -o bom.csv \
 3. **Load steps.** Step 0 → 15 A at 24 V and 32 V. Scope VOUT: overshoot must stay well below 14.7 V. Measure the loop gain (Bode) if possible; the compensation is calculated, not measured.
 4. **Thermal.** Run 140 W continuously at 32 V and at 24 V, then 180 W for 30 min. Watch the temperatures of Q1–Q4, L1, R40/R42 and F1. On 2 layers, the high-side FET at 40 V in and 16 A dissipates about 2–2.5 W, so give it airflow inside the server.
 5. **Crowbar test.**
-   - Tests: raise the input slowly past 42 V (expect F1 to blow; use a spare fuse), and force VOUT_L above 14.7 V through a resistor from an external supply.
-   - Expect: SCR fires, the latch holds the converter off, and power cycling resets it.
-6. **Hot-plug.** Plug the XT60 in at 32–40 V with a scope on VIN. Ringing must stay below the TVS clamp, and the crowbar must not false-trip.
+   - Raise the input slowly past 42 V: expect the hot-swap to disconnect at about 42.9 V and reconnect at about 41.9 V, with F1 intact.
+   - Force VOUT_L above 14.7 V through a resistor from an external supply: expect the SCR to fire and the latch to hold the converter off. Power cycling resets it.
+   - Optional: short Q5's drain to source and raise the input past 46.9 V to check that the backup crowbar blows F1 (use a spare fuse).
+6. **Hot-plug** (the main use case). Plug the XT60 into a live 32–40 V bus, many times, with the scope on VIN_F and VIN.
+   - Expect: no spark and a ramp of about 2 ms after the 73 ms insertion delay, with PGD then releasing EN.
+   - Unplug under load and short the output side to check that the TVS keeps VIN_F well below 100 V.
 7. Only then connect the server, using a 1:1 cable for J4.
 
 ## 9. Known limitations / risks
@@ -242,8 +268,9 @@ kicad-cli sch export bom dell-t140-psu.kicad_sch -o bom.csv \
 - **No reverse-polarity protection.** The XT60 is keyed; a miswired source conducts through the TVS and blows F1.
 - **PWR_OK only drops on power loss once VOUT is already 10 % low** (PGOOD). There is no early warning from the input side; most server boards tolerate this.
 - **The output-crowbar latch needs an input power cycle to reset.** A false trip would keep the server off until the UPS removes and restores power.
-- **SMCJ43A clamps at about 69 V at rated surge,** above the LM5175's 60 V absolute maximum. It is meant only for fast spikes; the crowbar handles sustained overvoltage.
-- **12 V input at full 196 W is a test case only.** It is 17.6 A through F1 and the XT60; normal operation is 24–32 V.
+- **Hot-plug needs capacitance on the bus side** (LM5069 datasheet §11.1.2). The main UPS board must have bulk capacitance and a TVS at each output connector to absorb the turn-off spike.
+- **The TVS (69 V clamp at full surge) only protects the LM5069 and Q5,** which are 100 V parts. The LM5175 is behind Q5, which disconnects within about 11 µs above 42.9 V.
+- **12 V input at full 196 W is a test case only.** It is 17.6 A through F1, the XT60 and Q5 (about 2.3 W in Q5); normal operation is 24–32 V.
 - **Nothing has been simulated.** All numbers are hand calculations from datasheet equations; measure before trusting them.
 
 ## 10. ATX PSU back plate (sheet metal)

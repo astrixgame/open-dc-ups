@@ -66,4 +66,15 @@ M = {
  "CYA1265-6R8M 6.8uH 28A|L_Bourns_SRP1245A": ("C19268667","CYA1265-6.8UH"),  # rev D
  "0456030.ER 30A 125V|Fuse_4012_Littelfuse0456": ("C187558","0456030.ER"),  # rev D
  "AON6411 P-FET 20V|AO_DFN-8-1EP_5.55x5.2mm_P1.27mm_EP4.12x4.6mm": ("C81007","AON6411"),  # rev D
+ "100uF 63V polymer|CP_Elec_10x10": ("C54321630","MA63V100M10X10"),  # rev D: input bulk, 3.1 A ripple
+ "178k 1%|R_0603_1608Metric": ("C217820","ARG03FTC1783"),  # rev E hot-plug
+ "LM5069MM-2|VSSOP-10_3x3mm_P0.5mm": ("C111822","LM5069MM-2/NOPB"),  # rev E hot-plug
+ "CSD19532Q5B|TDSON-8-1": ("C473333","CSD19532Q5B"),  # rev E hot-plug
+ "2mR 1% 3W 2512|R_2512_6332Metric": ("C2994640","HoLLR2512-3W-2mR-1%"),  # rev E hot-plug
+ "47.5k 1%|R_0603_1608Metric": ("C23061","0603WAF4752T5E"),  # rev E hot-plug
+ "16.9k 1%|R_0603_1608Metric": ("C25954","0603WAF1692T5E"),  # rev E hot-plug
+ "2.94k 1%|R_0603_1608Metric": ("C2933190","FRC0603F2941TS"),  # rev E hot-plug
+ "21k 1%|R_0603_1608Metric": ("C22956","0603WAF2102T5E"),  # rev E hot-plug
+ "100nF 100V|C_0603_1608Metric": ("C113803","CC0603KRX7R0BB104"),  # rev E hot-plug
+ "SS310B 100V 3A|D_SMB": ("C14281","SS310B"),  # rev E hot-plug
 }
