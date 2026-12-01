@@ -10,6 +10,7 @@
 [![Controller](https://img.shields.io/badge/controller-TI%20LM5175-CC0000)](https://www.ti.com/product/LM5175)
 [![KiCad](https://img.shields.io/badge/KiCad-9.0-314CB0?logo=kicad&logoColor=white)](https://www.kicad.org/)
 [![JLCPCB](https://img.shields.io/badge/BOM-100%25%20JLCPCB%20stock-orange)](bom.csv)
+[![License](https://img.shields.io/badge/license-CERN--OHL--S--2.0-blue)](../../LICENSE)
 
 </div>
 

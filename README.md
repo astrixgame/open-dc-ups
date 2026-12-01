@@ -9,6 +9,7 @@
 [![Bus](https://img.shields.io/badge/DC%20bus-12--40%20V-2ea44f)](#-how-it-works)
 [![Battery](https://img.shields.io/badge/battery-24%20V%20lead--acid-6e40c9)](#-main-ups-board)
 [![Status](https://img.shields.io/badge/status-work%20in%20progress-yellow)](#-boards)
+[![License](https://img.shields.io/badge/license-CERN--OHL--S--2.0-blue)](LICENSE)
 [![GitHub](https://img.shields.io/github/stars/astrixgame/open-dc-ups?style=social)](https://github.com/astrixgame/open-dc-ups)
 
 </div>
@@ -103,6 +104,15 @@ python3 tools/jlc2.py "LM5175PWPR" "0603 10kΩ 1%"        # check JLCPCB stock f
 - **KiCad 9.0** (its Python `pcbnew` module is used by the scripts).
 - **Python 3**. numpy, scipy and pillow are only needed for `tools/maze_route.py`.
 - **Freerouting 2.0.1** (optional). Put the jar in `work/freerouting/`.
+
+---
+
+## 📜 License
+
+OpenDC-UPS is open hardware under the **[CERN Open Hardware Licence v2 – Strongly Reciprocal](LICENSE)** (CERN-OHL-S-2.0).
+
+- **You may:** build, modify, sell and share the boards.
+- **You must:** if you distribute a modified design, or products made from one, publish your modified sources under the same licence.
 
 ---
 
