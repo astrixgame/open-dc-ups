@@ -241,3 +241,109 @@ Keep generators as the source of truth (`gen.py`, `gen_pcb2.py`), keep `lcsc_map
 - **DRC:** added a 0.15 mm rule for U2. The board is clean except the F1 courtyard overlap and the 219 unconnected.
 - **Main UPS requirement added:** bulk capacitance and a TVS at every bus output (LM5069 §11.1.2).
 
+## 17. Rev F: 20-60 V input, LM5148 synchronous buck (2026-12-01)
+- **User decision:** input range 20-60 V. The minimum is above the 12 V output, so the converter is a **plain buck**, and the 12 V bench-test option is dropped.
+- **Lead-acid check:** 2 x 12 V at the end of discharge under load is about 21 V at 1.75 V/cell, or 19.2-20.4 V at high rate, plus cable drop. That is why the converter UVLO is set to 16 V on / 15 V off, below the rated 20 V. The battery's own low-voltage disconnect (about 21-21.6 V) belongs on the main UPS board.
+- **Snapshot before this change:** git tag `v0.1.0-design` (rev E, 12-40 V buck-boost).
+- **Removed** (LM5175 buck-boost):
+  - U1 (LM5175), Q3, Q4 (boost leg);
+  - R40 (low-side sense), R50-R53, C71;
+  - C60/C61/C62/R62 (DITH/SLOPE/SS/MODE);
+  - R65/R66 (FB divider), R67/D90/C65 (VIN filter);
+  - C66/R68/R69 (ISNS), C67/R70/R71 (CS filter).
+- **Nets:** VOUT_L merged into VOUT, and SW2 and RS are gone.
+- **New: U1 = LM5148RGYR** (C7470701, VQFN-24, 80 V, peak current mode, 5 V gate drive, internal 3 ms soft start).
+
+| Setting | Value |
+|---|---|
+| RT | 110k, 200 kHz (eq. 4) |
+| FB | 49.9k to VDDA, fixed 12 V |
+| CNFG | 41.2k, primary, DRSS |
+| PFM/SYNC | VDDA |
+| VCCX | PGND |
+| VCC | 2.2 uF |
+| VDDA | 100 nF |
+| VIN bypass | 100 nF / 100 V |
+| EN | R60 100k / R61 6.65k, 16.0 / 15.0 V |
+| PG | PGOOD |
+
+- **Power stage:**
+  - Q1 (high side) and Q2 + Q6 (low side): BSC070N10LS5 (C3278731, 100 V, 8.5 mOhm at 4.5 V, Qg 16 nC).
+  - The 80 V parts were not enough at 60 V plus switching ringing. The CSD195xx parts are not logic-level, and LM5148 gate drive is 5 V.
+  - L1 stays the CYA1265-6R8M; slope compensation eq. 9 gives L_ideal = 5 uH.
+  - R42 becomes the 2 mOhm series shunt: peak limit 24.5/30/36.5 A, output limit at least 20.9 A.
+  - Compensation (eq. 43/44, fc 10 kHz, Cout ~700 uF): R64 11k, C63 15 nF, C64 100 pF.
+- **Input side:**
+
+| Part | Rev F |
+|---|---|
+| C7/C8 | MA100V68M10X13 (C55109800, 68 uF / 100 V polymer, 3.1 A) |
+| D1 | SMCJ60A (C438118) |
+| R20 | 15k (12 V dropper below 0.25 W at 69 V) |
+| R21 | 267k (crowbar 69.1 V) |
+
+- **Hot-swap re-tuned for 63 V:**
+
+| Item | Value |
+|---|---|
+| R96 | 2.5 mOhm: ILIM 19.4-24.6 A, breaker 32-52 A |
+| R98 | 10.7k (UVLO 14.6 / 13.6 V) |
+| R100 | 1.96k (OVLO 63.1 V, 60.6-65.6) |
+| R101 | 31.6k (PLIM 127 W) |
+| C89 | 47 nF |
+
+  - **New dv/dt start** (C91 10 nF + R103 1k on GATE, about 1.6 V/ms, 0.24 A inrush). With the power-limited start, the hot-short SOA at 63 V would have been exceeded; the dv/dt start keeps the timer idle.
+  - Hot short: 2.5 A for 4.2 ms or less, against about 5 A of derated SOA (CSD19532Q5B Fig. 10).
+  - The CSD19535KTT (TO-263) was checked and has no better SOA.
+- **Files:**
+  - `scripts/patch_revf.py`: the schematic edit; it removes symbols together with their wire stubs, labels and power symbols, and has a `--dry` mode.
+  - `scripts/patch_revf_pcb.py`: board sync of every pad net from the netlist. Removals must happen last because of a pcbnew SWIG quirk: `FootprintLoad` and `Reference()` break after `BOARD.Remove()`.
+  - `scripts/calc_revf.py`: the calculations.
+- **Checks:** ERC is clean and DRC schematic parity is clean; the board has 208 unconnected. The BOM has 64 lines, all 62 codes in stock, 45 of them extended.
+
+## 18. PCB restart (2026-12-01)
+- **User request:** the user will redo the layout from scratch.
+- **Saved first:** the hand-placed board, after the rev F sync, went to `~/Desktop/dell-t140-psu_v3/` (`dell-t140-psu_v3.kicad_pcb/.kicad_pro/.kicad_dru`). It is outside the repo, and git history also has it, at tag v0.1.0-design and the following commits.
+- **What was removed:** all 123 footprints, 8 zones and the outline. The board stays 2-layer, with its setup and net classes kept.
+- **Schematic tidy-up before the restart:**
+  - the added groups got their own boxes, H latch / I hot-plug / J LM5148;
+  - Q6 moved into D, and R103/C91 into I;
+  - the LM5148 symbol now has PGND/EP/NC stacked on one GND pin;
+  - scripts: `fix_groups.py`, `fix_u1_symbol.py`.
+
+## 19. Rev G: high efficiency (2026-12-02)
+- **User asked how efficient the board is and how to raise it.** The loss model is in `scripts/calc_efficiency.py`. Rev F comes out at 96.3 % at 140 W / 32 V (5.6 W of loss); the biggest single loss was L1's winding resistance, 2.5 W at 196 W.
+- **Applied** (`scripts/patch_he.py`):
+
+| Change | Detail |
+|---|---|
+| L1 | COILMX MTP2915-6R8MC (C881788, 2.0 mOhm max, 30 A heat, 40 A sat, 28x27x16 mm, $2.47) |
+| L1 footprint | new `dcups:L_COILMX_MTP2915`: 3 pads 4.8x4.5 mm; the mechanical-tab position is assumed, verify it |
+| fsw | 200 -> 150 kHz (R63 147k, C22878) |
+| VCCX | from GND to V5SB, plus C94 2.2 uF |
+| Q86 | AON6411 in parallel with Q80 |
+
+- **Kept the R42 2 mOhm shunt.** DCR sensing on a 2.0 mOhm-max winding (+30 % when hot) spreads the limit over about 19-50 A, against Isat 40 A.
+- **Checks:**
+  - Slope compensation: L_ideal at 150 kHz is 6.67 uH, OK.
+  - Ripple is 9.4 A at 60 V, with a 21 A peak.
+  - The minimum output limit is 19.8 A, above the 16.3 A load.
+- **Result:** 97.3 % at 140 W / 32 V, 97.0 % at 196 W.
+- **BOM:** $25.27 per board at 5 pcs, +$2.43 against rev F. All parts are in stock; 45 extended types.
+- **PCB:** the user is laying it out again; run F8 to pick up L1's new footprint, Q86 and C94.
+
+## 20. Rev H: input connector, status LEDs (2026-12-02)
+- **Done:** `scripts/patch_io.py`, applied to the schematic only. The user does the PCB and pulls the changes in with F8.
+
+| Ref | Change |
+|---|---|
+| J1 | XT60PW-M -> Molex Mini-Fit Jr 2x3 39-28-1063 (C471417), pins 1-3 VIN_RAW / 4-6 GND, 27 A total; 6 pins so it can't mate with J4/J5 |
+| J6 | 2.54 mm pin header 1x2 (C492401, PZ254V-11-02P; the user wanted classic pins, not a JST), rear-panel LED. V12SB -> R109 1.5k -> J6 -> Q88 BSS138 (gate PGOOD) |
+| D3 | red FAULT (C2286), lit while the crowbar latch is set. VIN -> R106 15k 1210 -> D3 -> Q87 MMBT5551 (C2145, 160 V); base via R107 47k from LTC. VIN-powered because 12VSB is down then. |
+| D4 | green MAIN ON (C12624), V12_MAIN -> R108 4.7k -> D4 |
+
+- **Sheet:** new box K.
+- **BOM:** 70 lines, 134 parts, all in stock, 47 extended; $25.22 per board at 5 pcs.
+- **Placement:** `scripts/place_groups.py` (a group placer) was tried on a copy (`work/place_try.kicad_pcb`). The user does the placement, so the real board was not touched.
+- **New tool:** `tools/sync_pcb.py` (headless F8).
+

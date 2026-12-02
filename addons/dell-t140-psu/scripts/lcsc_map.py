@@ -77,4 +77,31 @@ M = {
  "21k 1%|R_0603_1608Metric": ("C22956","0603WAF2102T5E"),  # rev E hot-plug
  "100nF 100V|C_0603_1608Metric": ("C113803","CC0603KRX7R0BB104"),  # rev E hot-plug
  "SS310B 100V 3A|D_SMB": ("C14281","SS310B"),  # rev E hot-plug
+ "BSC070N10LS5|TDSON-8-1": ("C3278731","BSC070N10LS5ATMA1"),  # rev F
+ "LM5148RGYR|Texas_RGY_R-PVQFN-N24_EP2.05x3.1mm": ("C7470701","LM5148RGYR"),  # rev F
+ "6.65k 1%|R_0603_1608Metric": ("C60344","0603WAF6651T5E"),  # rev F
+ "110k 1%|R_0603_1608Metric": ("C25805","0603WAF1103T5E"),  # rev F
+ "11k 1%|R_0603_1608Metric": ("C2906986","FRC0603F1102TS"),  # rev F
+ "15nF 50V|C_0603_1608Metric": ("C107076","CC0603KRX7R9BB153"),  # rev F
+ "2.2uF 16V|C_0603_1608Metric": ("C23630","CL10A225KO8NNNC"),  # rev F
+ "68uF 100V polymer|CP_Elec_10x12.5": ("C55109800","MA100V68M10X13"),  # rev F
+ "SMCJ60A (uni TVS)|D_SMC": ("C438118","SMCJ60A"),  # rev F
+ "15k 0.5W|R_1210_3225Metric": ("C407212","1210W2F1502T5E"),  # rev F
+ "267k 1%|R_0603_1608Metric": ("C22963","0603WAF2673T5E"),  # rev F
+ "10.7k 1%|R_0603_1608Metric": ("C22857","0603WAF1072T5E"),  # rev F
+ "1.96k 1%|R_0603_1608Metric": ("C22854","0603WAF1961T5E"),  # rev F
+ "31.6k 1%|R_0603_1608Metric": ("C25967","0603WAF3162T5E"),  # rev F
+ "47nF 50V|C_0603_1608Metric": ("C107093","CC0603KRX7R9BB473"),  # rev F
+ "41.2k 1%|R_0603_1608Metric": ("C23166","0603WAF4122T5E"),  # rev F
+ "10nF 100V|C_0603_1608Metric": ("C282516","TCC0603X7R103K101CT"),  # rev F
+ "MTP2915-6R8MC 6.8uH 40A|L_COILMX_MTP2915": ("C881788","MTP2915-6R8MC"),  # rev G
+ "147k 1%|R_0603_1608Metric": ("C22878","0603WAF1473T5E"),  # rev G
+ "Mini-Fit Jr 2x3 VIN 20-60V (1-3 +, 4-6 GND)|Molex_Mini-Fit_Jr_5566-06A_2x03_P4.20mm_Vertical": ("C471417","39281063"),  # rev H
+ "Rear LED (JST XH 2p)|JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical": ("C158012","B2B-XH-A(LF)(SN)"),  # rev H
+ "RED FAULT|LED_0603_1608Metric": ("C2286","KT-0603R"),  # rev H
+ "GREEN MAIN ON|LED_0603_1608Metric": ("C12624","KT-0603G"),  # rev H
+ "MMBT5551|SOT-23": ("C2145","MMBT5551"),  # rev H
+ "1.5k 1%|R_0603_1608Metric": ("C22843","0603WAF1501T5E"),  # rev H
+ "4.7k 1%|R_0603_1608Metric": ("C23162","0603WAF4701T5E"),  # rev H
+ "Rear LED (pin header 1x2)|PinHeader_1x02_P2.54mm_Vertical": ("C492401","PZ254V-11-02P"),  # rev H
 }

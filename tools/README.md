@@ -10,5 +10,9 @@
 | `route_existing.py BOARD OUT.dsn [--no-stitch]` | Stitching vias + Specctra DSN export with per-netclass rules (fixed pours exported as polygons) |
 | `ses_import.py SES BOARD` | Import a Freerouting session (skips polygon wires, de-duplicates) |
 | `maze_route.py BOARD [--dry] [--res=] [--ripup=REF] [--order=a,b]` | Experimental grid A* router for the last few connections |
+| `sync_pcb.py BOARD SCH` | Headless "Update PCB from Schematic" (F8): swaps changed footprints in place, adds new ones off-board, removes deleted ones, sets every pad net and the LCSC/MPN fields |
+| `compact.py BOARD [ANCHOR]` | Tighten a hand placement toward an anchor part without changing the arrangement (spacing rules for hot parts, electrolytics, connectors), align same-type parts, shrink the outline |
+| `shrink.py BOARD` | Pull the board outline in by relocating small edge parts to nearby free spots; mounting holes into free corners |
+| `place_refs.py BOARD` | Put every reference designator where it is readable (off pads, bodies, outlines and other labels) without moving parts |
 
 All take paths as arguments and work from any directory.
